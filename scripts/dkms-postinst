@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+case "$1" in
+    configure|abort-upgrade|abort-deconfigure|abort-remove)
+        /usr/lib/dkms/common.postinst a733-galcore @VERSION@ /usr/share/a733-galcore-dkms "" "${2:-}"
+        ;;
+esac

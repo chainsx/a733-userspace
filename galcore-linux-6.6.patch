@@ -1,0 +1,376 @@
+--- a/os/allocator/default/gc_hal_kernel_allocator_dmabuf.c
++++ b/os/allocator/default/gc_hal_kernel_allocator_dmabuf.c
+@@ -65,6 +65,7 @@
+ #include <linux/dma-mapping.h>
+ 
+ #include <linux/dma-buf.h>
++#include <linux/dma-resv.h>
+ #include <linux/platform_device.h>
+ 
+ #define _GC_OBJ_ZONE gcvZONE_OS
+@@ -119,7 +120,7 @@
+     list_for_each_entry(buf_desc, &priv->buf_list, list) {
+         struct dma_buf *buf_obj = buf_desc->dmabuf;
+ 
+-        ret = mutex_lock_interruptible(&buf_obj->lock);
++        ret = dma_resv_lock_interruptible(buf_obj->resv, NULL);
+ 
+         if (ret) {
+             seq_puts(m, "ERROR locking buffer object: skipping\n");
+@@ -144,7 +145,7 @@
+         size += buf_obj->size;
+         npages += buf_desc->npages;
+ 
+-        mutex_unlock(&buf_obj->lock);
++        dma_resv_unlock(buf_obj->resv);
+     }
+ 
+     seq_printf(m, "\nTotal %d objects, %d pages, %zu bytes\n", count, npages, size);
+@@ -202,12 +203,12 @@
+     get_dma_buf(dmabuf);
+     attachment = dma_buf_attach(dmabuf, &os->device->platform->device->dev);
+ 
+-    if (!attachment)
++    if (IS_ERR_OR_NULL(attachment))
+         gcmkONERROR(gcvSTATUS_NOT_SUPPORTED);
+ 
+-    sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
++    sgt = dma_buf_map_attachment_unlocked(attachment, DMA_BIDIRECTIONAL);
+ 
+-    if (!sgt)
++    if (IS_ERR_OR_NULL(sgt))
+         gcmkONERROR(gcvSTATUS_NOT_SUPPORTED);
+ 
+     if (os->device->args.enableMmu == 0 &&
+@@ -221,8 +222,7 @@
+         npages += (sg_dma_len(s) + PAGE_SIZE - 1) / PAGE_SIZE;
+ 
+     /* Allocate page array. */
+-    if (pagearray != NULL)
+-	gcmkONERROR(gckOS_Allocate(os, npages * gcmSIZEOF(*pagearray), (gctPOINTER *)&pagearray));
++    gcmkONERROR(gckOS_Allocate(os, npages * gcmSIZEOF(*pagearray), (gctPOINTER *)&pagearray));
+ 
+     /* Fill page array. */
+     for_each_sg(sgt->sgl, s, sgt->orig_nents, i) {
+@@ -261,8 +261,12 @@
+         gcmkOS_SAFE_FREE(os, pagearray);
+     }
+ 
+-    if (sgt)
+-        dma_buf_unmap_attachment(attachment, sgt, DMA_BIDIRECTIONAL);
++    if (!IS_ERR_OR_NULL(sgt))
++        dma_buf_unmap_attachment_unlocked(attachment, sgt, DMA_BIDIRECTIONAL);
++    if (!IS_ERR_OR_NULL(attachment))
++        dma_buf_detach(dmabuf, attachment);
++    if (dmabuf)
++        dma_buf_put(dmabuf);
+ 
+     gcmkFOOTER();
+     return status;
+@@ -279,7 +283,7 @@
+     list_del(&buf_desc->list);
+     mutex_unlock(&priv->lock);
+ 
+-    dma_buf_unmap_attachment(buf_desc->attachment, buf_desc->sgt, DMA_BIDIRECTIONAL);
++    dma_buf_unmap_attachment_unlocked(buf_desc->attachment, buf_desc->sgt, DMA_BIDIRECTIONAL);
+ 
+     dma_buf_detach(buf_desc->dmabuf, buf_desc->attachment);
+ 
+--- a/os/allocator/default/gc_hal_kernel_allocator_gfp.c
++++ b/os/allocator/default/gc_hal_kernel_allocator_gfp.c
+@@ -382,7 +382,7 @@
+     gctSIZE_T i = 0;
+     gctBOOL contiguous = Flags & gcvALLOC_FLAG_CONTIGUOUS;
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 0)
+-    u32 normal_gfp = __GFP_HIGH | __GFP_ATOMIC | __GFP_NORETRY | gcdNOWARN;
++    u32 normal_gfp = GFP_ATOMIC | __GFP_NORETRY | gcdNOWARN;
+ #else
+     u32 normal_gfp = __GFP_HIGH | __GFP_NORETRY | gcdNOWARN;
+ #endif
+@@ -728,7 +728,7 @@
+ 
+     gcmkHEADER_ARG("Allocator=%p Mdl=%p vma=%p", Allocator, Mdl, vma);
+ 
+-    vma->vm_flags |= gcdVM_FLAGS;
++    vm_flags_set(vma, gcdVM_FLAGS);
+ 
+     if (Cacheable == gcvFALSE) {
+         /* Make this mapping non-cached. */
+--- a/os/allocator/default/gc_hal_kernel_allocator_reserved_mem.c
++++ b/os/allocator/default/gc_hal_kernel_allocator_reserved_mem.c
+@@ -227,7 +227,7 @@
+     pfn = (res->start >> PAGE_SHIFT) + skipPages;
+ 
+     /* Make this mapping non-cached. */
+-    vma->vm_flags |= gcdVM_FLAGS;
++    vm_flags_set(vma, gcdVM_FLAGS);
+ 
+ #if gcdENABLE_BUFFERABLE_VIDEO_MEMORY
+     vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
+--- a/os/allocator/default/gc_hal_kernel_allocator_user_memory.c
++++ b/os/allocator/default/gc_hal_kernel_allocator_user_memory.c
+@@ -63,7 +63,7 @@
+ 
+ #define _GC_OBJ_ZONE        gcvZONE_ALLOCATOR
+ 
+-#define gcdUSING_PFN_FOLLOW 0
++#define gcdUSING_PFN_FOLLOW 1
+ 
+ enum um_desc_type {
+     UM_PHYSICAL_MAP,
+@@ -223,11 +223,11 @@
+ #else
+                             (flags & VM_WRITE) ? 1 : 0, 0,
+ #endif
+-                            pages, NULL);
++                            pages);
+ 
+     up_read(&current_mm_mmap_sem);
+ 
+-    if (result < page_count) {
++    if (result < 0 || result < page_count) {
+         for (i = 0; i < result; i++) {
+             if (pages[i])
+ #if LINUX_VERSION_CODE > KERNEL_VERSION(5, 6, 0)
+--- a/os/gc_hal_kernel_driver.c
++++ b/os/gc_hal_kernel_driver.c
+@@ -913,7 +913,7 @@
+             major = result;
+ 
+         /* Create the device class. */
+-        gpu_class = class_create(THIS_MODULE, CLASS_NAME);
++        gpu_class = class_create(CLASS_NAME);
+ 
+         if (IS_ERR(gpu_class)) {
+             gpu_class = gcvNULL;
+--- a/os/gc_hal_kernel_linux.h
++++ b/os/gc_hal_kernel_linux.h
+@@ -337,7 +337,7 @@
+ _ConvertLogical2Physical(gckOS Os, gctPOINTER Logical, gctUINT32 ProcessID,
+                          PLINUX_MDL Mdl, gctPHYS_ADDR_T *Physical);
+ 
+-gctBOOL
++gceSTATUS
+ _QuerySignal(gckOS Os, gctSIGNAL Signal);
+ 
+ static inline gctINT
+--- a/os/gc_hal_kernel_os.c
++++ b/os/gc_hal_kernel_os.c
+@@ -104,7 +104,7 @@
+ #endif
+ 
+ #define _GC_OBJ_ZONE        gcvZONE_OS
+-#define gcdUSING_PFN_FOLLOW    0
++#define gcdUSING_PFN_FOLLOW    1
+ 
+ #include "gc_hal_kernel_allocator.h"
+ 
+@@ -427,7 +427,7 @@
+         /* vmalloc area. */
+         *Address = page_to_phys(vmalloc_to_page(Logical)) | offset;
+         return gcvSTATUS_OK;
+-    } else if (virt_addr_valid(logical)) {
++    } else if (virt_addr_valid(Logical)) {
+         /* Kernel logical address. */
+         *Address = virt_to_phys(Logical);
+         return gcvSTATUS_OK;
+--- a/os/platform/allwinner/gc_hal_kernel_platform_allwinner.c
++++ b/os/platform/allwinner/gc_hal_kernel_platform_allwinner.c
+@@ -59,46 +59,28 @@
+ /* Get SID DVFS */
+ static int match_vf_table(u32 combi, u32 *index)
+ {
+-	struct device_node *np = NULL;
+-	int nsels, ret, i;
+-	u32 tmp;
++	struct device_node *np;
++	const __be32 *table;
++	int len, i, ret = -EINVAL;
+ 
+ 	np = of_find_node_by_name(NULL, "vf_mapping_table");
+-	if (!np) {
+-		pr_err("Unable to find node\n");
+-		return -EINVAL;
+-	}
+-
+-	if (!of_get_property(np, "table", &nsels))
+-		return -EINVAL;
+-
+-	nsels /= sizeof(u32);
+-	if (!nsels) {
+-		pr_err("invalid table property size\n");
+-		return -EINVAL;
+-	}
+-
+-	for (i = 0; i < nsels / 2; i++) {
+-		ret = of_property_read_u32_index(np, "table", i * 2, &tmp);
+-		if (ret) {
+-			pr_err("could not retrieve table property: %d\n", ret);
+-			return ret;
+-		}
+-
+-		if (tmp == combi) {
+-			ret = of_property_read_u32_index(np, "table", i * 2 + 1, &tmp);
+-			if (ret) {
+-				pr_err("could not retrieve table property: %d\n", ret);
+-				return ret;
+-			}
+-			*index = tmp;
++	if (!np)
++		return -ENOENT;
++
++	table = of_get_property(np, "table", &len);
++	if (!table || len % (2 * sizeof(*table)))
++		goto out;
++
++	for (i = 0; i < len / sizeof(*table); i += 2) {
++		if (be32_to_cpu(table[i]) == combi) {
++			*index = be32_to_cpu(table[i + 1]);
++			ret = 0;
+ 			break;
+ 		}
+ 	}
+-	if (i == nsels / 2)
+-		pr_notice("%s %d, could not match vf table, i:%d", __func__, __LINE__, i);
+-
+-	return 0;
++out:
++	of_node_put(np);
++	return ret;
+ }
+ #endif
+ 
+@@ -152,16 +134,16 @@
+ 
+ static void get_vf_index(void)
+ {
+-	// u32 dvfs;
+-
++	u32 dvfs = 0;
++
++#if IS_ENABLED(CONFIG_ARCH_SUN60IW2)
++	if (sunxi_get_soc_dvfs(&dvfs))
++		dvfs = 0;
++	aw_driver.vf_index = 0;
++#else
+ 	aw_driver.vf_index = 0x0100;
+-
+-	// if (sunxi_get_soc_dvfs(&dvfs))
+-	// 	printk("failed to get soc dvfs, use default vf table\n");
+-
+-	match_vf_table(0, &aw_driver.vf_index);
+-
+-	printk("current dvfs: %x, vf index: %x\n", 0, aw_driver.vf_index);
++#endif
++	match_vf_table(dvfs, &aw_driver.vf_index);
+ }
+ 
+ #define DCXO_CLK_26M    (26000000)
+@@ -174,7 +156,6 @@
+ 	int opp_vol = 0;
+ 	uint64_t opp_hz = 0;
+ 	int err;
+-	char temp[40], opp_temp[40];
+ 
+ 	char microvolt[MAX_NAME_LEN] =  {0};
+ 	char opp_freq[MAX_NAME_LEN] = {0};
+@@ -183,7 +164,8 @@
+ 	if (vf_index > 0xFFFF)
+ 		vf_index = 0;
+ 
+-#if !IS_ENABLED(CONFIG_ARCH_SUN55IW6)
++	/* A733 maps bin zero to the valid VF0000 table. */
++#if !IS_ENABLED(CONFIG_ARCH_SUN55IW6) && !IS_ENABLED(CONFIG_ARCH_SUN60IW2)
+ 	if (vf_index == 0) {
+ 		vf_index = 0x0100;
+ 		pr_notice("DVFS Get Fail, use default VF0100!");
+@@ -193,6 +175,8 @@
+ 	pr_notice("NPU Use VF%04x, use freq %d\n", vf_index, npu_vf);
+ 
+ 	npu_table_node = of_find_node_by_name(NULL, "npu-opp-table");
++	if (!npu_table_node)
++		return -ENOENT;
+ 
+ #if IS_ENABLED(CONFIG_ARCH_SUN60IW2)
+ 	clock_rate = get_dcxo_clk_source();
+@@ -205,7 +189,10 @@
+ 
+ 	snprintf(opp_freq, MAX_NAME_LEN, "opp-%d", npu_vf);
+ 
+-	opp_node = of_find_node_by_name(npu_table_node, opp_freq);
++	opp_node = of_get_child_by_name(npu_table_node, opp_freq);
++	of_node_put(npu_table_node);
++	if (!opp_node)
++		return -ENOENT;
+ 
+ 	err = of_property_read_u64_index(opp_node, "opp-hz", 0, &opp_hz);
+ 	if (err != 0) {
+@@ -216,6 +203,7 @@
+ 	}
+ 
+ 	err = of_property_read_u32_index(opp_node, microvolt, 0, &opp_vol);
++	of_node_put(opp_node);
+ 	if (err != 0)
+ 		pr_notice("Get NPU VOL FAIL!\n");
+ 	*npu_clk = opp_hz;
+@@ -303,8 +291,11 @@
+ 	}
+ 
+ 	aw_driver.regulator = regulator_get(dev, "npu");
+-	if (IS_ERR(aw_driver.regulator))
+-		pr_notice("Don`t Set NPU regulator!\n");
++	if (IS_ERR(aw_driver.regulator)) {
++		ret = PTR_ERR(aw_driver.regulator);
++		aw_driver.regulator = NULL;
++		return dev_err_probe(dev, ret, "Cannot get NPU supply\n");
++	}
+ 
+ 	/* Get NPU VF */
+ 	ret = of_property_read_u32(pdev->dev.of_node, "npu-vf", &npu_vf);
+@@ -382,19 +373,19 @@
+ 	aw_driver.ahb_gate = of_clk_get_by_name(pdev->dev.of_node, "clk_ahb_gate");
+ 	if (IS_ERR_OR_NULL(aw_driver.ahb_gate))
+ 		pr_notice("NPU AHB GATE NULL\n");
+-#endif
+-
++#else
+ 	aw_driver.aclk = of_clk_get_by_name(pdev->dev.of_node, "npu-aclk");
+ 	if (IS_ERR_OR_NULL(aw_driver.aclk))
+ 		pr_notice("NPU AXI CLK NULL\n");
+ 	aw_driver.hclk = of_clk_get_by_name(pdev->dev.of_node, "npu-hclk");
+-	if (IS_ERR_OR_NULL(aw_driver.aclk))
++	if (IS_ERR_OR_NULL(aw_driver.hclk))
+ 		pr_notice("NPU AHB CLK NULL\n");
+ 
+ 	/*sun55iw6 use*/
+ 	aw_driver.tzma = of_clk_get_by_name(pdev->dev.of_node, "clk_tzma");
+ 	if (IS_ERR_OR_NULL(aw_driver.tzma))
+ 		pr_notice("NPU TZMA CLK NULL\n");
++#endif
+ 	aw_driver.bus = of_clk_get_by_name(pdev->dev.of_node, "clk_bus");
+ 	if (IS_ERR_OR_NULL(aw_driver.bus))
+ 		pr_notice("NPU BUS CLK NULL\n");
+@@ -692,12 +683,11 @@
+ 	struct platform_device *pdev = platform->device;
+ 	struct device *dev = &(pdev->dev);
+ 	if (dev != NULL) {
+-		if (aw_driver.vol) {
++		if (aw_driver.vol)
+ 			npu_regulator_disable();
+-			if (aw_driver.regulator) {
+-				regulator_put(aw_driver.regulator);
+-				aw_driver.regulator = NULL;
+-			}
++		if (aw_driver.regulator) {
++			regulator_put(aw_driver.regulator);
++			aw_driver.regulator = NULL;
+ 		}
+ 		printk("%s %d SUCCESS\n", __func__, __LINE__);
+ 		#if IS_ENABLED(CONFIG_AW_PM_DOMAINS)
+@@ -715,5 +705,5 @@
+ 	return 0;
+ }
+ 
+-MODULE_VERSION("6.4.15");
++MODULE_VERSION("6.4.15.3.690884");
+ MODULE_AUTHOR("Miujiu <zhangjunjie@allwinnertech.com>");

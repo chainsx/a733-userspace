@@ -1,0 +1,10 @@
+The BUILD-MANIFEST.txt file lists the source URLs and SHA-256 checksums.
+Installed packages include the source list in sources.txt.
+
+PowerVR libraries and firmware come from the Radxa Allwinner Debian archive.
+Vivante Unified binaries come from the AArch64 Tina SDK mirror.
+The vendor binaries retain their respective owners' terms. This project
+does not grant redistribution rights. Verify permission before publishing.
+
+The Wayland front ends use Mesa 24.0.1. See Mesa-license.rst in the GPU package.
+The galcore DKMS sources include their original license notices.

@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+"""Run a single binary-tensor vpm_run sample with the Unified OpenVX runtime."""
+import argparse
+import filecmp
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def parse_sample(path):
+    sections = {key: [] for key in ("network", "input", "output", "golden")}
+    key = None
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            key = line[1:-1].lower()
+            if key in sections:
+                continue
+        elif key in sections:
+            sections[key].append(Path(line))
+            continue
+        raise ValueError(f"Unexpected line {number} in {path}")
+    if len(sections["network"]) != 1 or not sections["input"]:
+        raise ValueError("Specify one [network] and at least one [input]")
+    if not sections["output"]:
+        sections["output"] = [Path(f"output_{i}.dat") for i in range(len(sections["golden"]))]
+    outputs = sections["output"]
+    if not outputs or len({p.resolve() for p in outputs}) != len(outputs):
+        raise ValueError("Specify distinct [output] files or provide [golden] files")
+    if sections["golden"] and len(sections["golden"]) != len(outputs):
+        raise ValueError("Output count differs from golden count")
+    return sections
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-s", type=Path, required=True, help="sample.txt with binary tensors")
+    parser.add_argument("-l", type=int, default=1, help="Number of runs")
+    parser.add_argument("-d", type=int, default=0, choices=[0], help="A733 NPU index")
+    parser.add_argument("--check", action="store_true", help="Check sample paths without loading the model")
+    args = parser.parse_args()
+    if args.l < 1:
+        parser.error("Use a positive loop count")
+    try:
+        files = parse_sample(args.s)
+        for name in ("network", "input", "golden"):
+            for path in files[name]:
+                if not path.is_file() or not path.stat().st_size:
+                    raise ValueError(f"Missing or empty file {path}")
+        for path in files["output"]:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists at {path}")
+        if args.check:
+            print("NBG sample paths verified")
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            results = [Path(tmp) / str(i) for i in range(len(files["output"]))]
+            for iteration in range(args.l):
+                for path in results:
+                    path.unlink(missing_ok=True)
+                subprocess.run(["/usr/bin/a733-nbg-run", *files["network"], *files["input"],
+                                "--", *results], check=True)
+                for result, golden in zip(results, files["golden"]):
+                    if not filecmp.cmp(result, golden, shallow=False):
+                        raise ValueError(f"Run {iteration + 1} differs from {golden}")
+            for result, output in zip(results, files["output"]):
+                with result.open("rb") as src, output.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

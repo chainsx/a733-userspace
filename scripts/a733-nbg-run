@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+root=/usr/lib/aarch64-linux-gnu/a733-npu
+case "${1:-}" in
+    --self-test) export LD_BIND_NOW=1 ;;
+    ""|-h|--help) echo 'Usage: a733-nbg-run MODEL INPUT... -- OUTPUT...'; exit 0 ;;
+    *)
+        test -c /dev/galcore && test "$(cat /sys/module/galcore/version)" = 6.4.15.3.690884 || {
+            echo "Load matching A733 galcore before running a model." >&2
+            exit 1
+        }
+        ;;
+esac
+exec /usr/bin/a733-npu-env "$root/nbg" "$@"

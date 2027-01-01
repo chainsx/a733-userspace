@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+lib=/usr/lib/aarch64-linux-gnu/a733-gpu
+export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LIBGL_DRIVERS_PATH="$lib/dri"
+export OCL_ICD_VENDORS="$lib/OpenCL"
+if [ -r "$lib/img.json" ]; then
+    export VK_DRIVER_FILES="$lib/img.json"
+fi
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    export EGL_PLATFORM="${EGL_PLATFORM:-wayland}"
+fi
+[ "$#" -gt 0 ] || { echo "Usage: $0 COMMAND [ARG ...]" >&2; exit 2; }
+exec "$@"

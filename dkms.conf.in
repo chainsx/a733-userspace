@@ -1,0 +1,8 @@
+PACKAGE_NAME="a733-galcore"
+PACKAGE_VERSION="@VERSION@"
+BUILD_EXCLUSIVE_KERNEL="^6[.]6[.][0-9]+-vendor-sun60iw2$"
+BUILD_EXCLUSIVE_ARCH="^aarch64$"
+MAKE[0]="make -C /lib/modules/${kernelver}/build M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build CONFIG_AW_NNA_GALCORE=m modules"
+BUILT_MODULE_NAME[0]="galcore"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+AUTOINSTALL="yes"
