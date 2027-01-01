@@ -9,10 +9,10 @@ DKMS package lifecycle passed. NPU hardware was not tested.
 
 ## Cubie A7Z hardware
 
-The board was tested over Wi-Fi/SSH on the vendor 6.6 kernel after installing
-`a733-gpu-userspace`. `pvrsrvkm` loaded BVNC `36.56.104.183`, both RGX firmware
-images loaded, and `/dev/dri/renderD128` was present. The package's hardware
-check passed with
+The board was retested over Wi-Fi/SSH on the fixed `6.6.98-vendor-sun60iw2`
+kernel after installing `a733-gpu-userspace`. `pvrsrvkm` loaded BVNC
+`36.56.104.183`, both RGX firmware images loaded, and `/dev/dri/renderD128`
+was present. The package's hardware check passed with
 
 ```
 check-gpu-runtime --hardware
@@ -25,6 +25,6 @@ compositor. The board image has no connected display and no resident compositor,
 so a hardware Wayland client window was not claimed. `check-gpu-runtime
 --container` separately validates the Wayland client path with Mesa softpipe.
 
-Wi-Fi connected through `wlan0` using the AIC8800D80 firmware. The SD card was
-left at 200 MHz, four-bit UHS SDR104, 1.80 V. No SD timing or tuning setting was
-changed.
+Wi-Fi stayed connected through `wlan0` using the AIC8800D80 firmware. The SD
+card remained at 200 MHz, four-bit UHS SDR104, 1.80 V. No SD timing or tuning
+setting was changed.
