@@ -6,14 +6,18 @@ for file in "$lib"/dri/pvr_dri.so "$lib"/libEGL.so.1 "$lib"/libgbm.so.1 \
             /usr/lib/firmware/rgx.sh.36.56.104.183; do
     test -s "$file" || { echo "Missing $file" >&2; exit 1; }
 done
-case "${1:---hardware}" in
+mode=${1:---hardware}
+case "$mode" in
     --container) export LIBGL_ALWAYS_SOFTWARE=1 ;;
-    --hardware)
+    --hardware|--wayland-hardware)
         test -d /sys/module/pvrsrvkm || { echo 'Load pvrsrvkm first' >&2; exit 1; }
         test -e /dev/dri/renderD128 || { echo 'PowerVR render node missing' >&2; exit 1; }
-        exec /usr/bin/a733-gpu-hw-env "$lib/gbm-check"
+        if [ "$mode" = --hardware ]; then
+            exec /usr/bin/a733-gpu-hw-env "$lib/gbm-check"
+        fi
+        mode=--hardware
         ;;
-    *) exit 2 ;;
+    *) echo "Usage: $0 [--hardware|--wayland-hardware|--container]" >&2; exit 2 ;;
 esac
 export EGL_PLATFORM=wayland
-exec /usr/bin/a733-gpu-env "$lib/wayland-check" "${1:---hardware}"
+exec /usr/bin/a733-gpu-env "$lib/wayland-check" "$mode"

@@ -6,7 +6,7 @@ name: A733 ARM64 repository
         description: Debian package revision
         type: string
         required: true
-        default: "7"
+        default: "9"
       publish:
         description: Publish to GitHub Pages with permission to redistribute all payloads
         type: boolean

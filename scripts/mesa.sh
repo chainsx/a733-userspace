@@ -4,12 +4,8 @@ cd "$(dirname "$0")/.."
 mkdir -p .build
 tar -xf .cache/mesa.tar.xz -C .build
 
-# The vendor PVR DRI implementation exposes private config attributes that are
-# outside Mesa's public translation table. Keep the Wayland EGL front end from
-# indexing that table with a vendor-only value.
-if ! grep -q 'Ignore private PVR attributes' .build/mesa-24.0.1/src/egl/drivers/dri2/egl_dri2.c; then
-    patch --batch --fuzz=0 -d .build/mesa-24.0.1 -p1 < mesa-pvr.patch
-fi
+# The vendor DRI screen has a private layout. Use its public API mask.
+patch --batch --fuzz=0 -d .build/mesa-24.0.1 -p1 < mesa-pvr.patch
 
 meson setup --reconfigure .build/mesa-out .build/mesa-24.0.1 \
     --prefix=/usr --libdir=lib/aarch64-linux-gnu/a733-gpu --buildtype=release \

@@ -5,6 +5,7 @@
 #include <gbm.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 int main(void)
@@ -15,6 +16,10 @@ int main(void)
     if (!gbm) { perror("gbm_create_device"); return 1; }
     PFNEGLGETPLATFORMDISPLAYPROC get_platform_display =
         (PFNEGLGETPLATFORMDISPLAYPROC)eglGetProcAddress("eglGetPlatformDisplay");
+    if (!get_platform_display) {
+        fputs("eglGetPlatformDisplay unavailable\n", stderr);
+        return 1;
+    }
     EGLDisplay display = get_platform_display(EGL_PLATFORM_GBM_KHR, gbm, NULL);
     if (display == EGL_NO_DISPLAY) {
         fprintf(stderr, "eglGetPlatformDisplay failed (%#x)\n", eglGetError());
@@ -34,7 +39,8 @@ int main(void)
     EGLint count;
     if (!eglChooseConfig(display, config_attrs, &config, 1, &count) || count != 1)
         return 1;
-    eglBindAPI(EGL_OPENGL_ES_API);
+    if (!eglBindAPI(EGL_OPENGL_ES_API))
+        return 1;
     EGLint context_attrs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
     EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT,
                                           context_attrs);
@@ -45,7 +51,14 @@ int main(void)
         return 1;
     const char *renderer = (const char *)glGetString(GL_RENDERER);
     const char *vendor = (const char *)glGetString(GL_VENDOR);
+    if (!renderer || !vendor)
+        return 1;
     printf("GBM EGL vendor=%s renderer=%s\n", vendor, renderer);
+    if (!strstr(renderer, "PowerVR") && !strstr(renderer, "Rogue") &&
+        !strstr(renderer, "BXM")) {
+        fputs("Expected a PowerVR renderer\n", stderr);
+        return 1;
+    }
     unsigned char pixel[4] = {0};
     glClearColor(1, 0, 1, 1);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -53,6 +66,9 @@ int main(void)
     if (glGetError() != GL_NO_ERROR || pixel[0] != 255 || pixel[1] || pixel[2] != 255)
         return 1;
     puts("GBM GLES readback passed");
+    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroyContext(display, context);
+    eglDestroySurface(display, surface);
     eglTerminate(display);
     gbm_device_destroy(gbm);
     close(fd);

@@ -55,6 +55,7 @@ Reboot after DKMS replacement. Use a session with render group access.
 
 ```sh
 check-gpu-runtime --hardware
+check-gpu-runtime --wayland-hardware  # In a running Wayland session
 check-npu-runtime --hardware
 a733-gpu-env your-wayland-program
 a733-npu-env your-openvx-program
@@ -76,6 +77,7 @@ Keep this BSP stack separate from Linux 7.3 powervr and etnaviv.
 
 ## Verification and publication
 
+Run tests/hardware.sh on the A7Z with Weston installed.
 Run tests/ci.sh in a disposable ARM64 container.
 Run tests/packages.sh with the vendor kernel modules and headers installed.
 The latter test purges and reinstalls packages. See [test results](TESTING.md).

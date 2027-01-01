@@ -1,30 +1,26 @@
 # Test record
 
-## Debian 13 and Ubuntu 26.04
+## ARM64 packages
 
-The signed ARM64 repository was installed in disposable Debian 13 and Ubuntu
-26.04 containers. Package dependency resolution, `dpkg --audit`, Wayland EGL
-client setup, Weston headless softpipe, OpenVX ABI loading, NBG samples, and the
-DKMS package lifecycle passed. NPU hardware was not tested.
+Revision 9 passed signed APT installation and `dpkg --audit` in fresh Debian 13
+and Ubuntu 26.04.1 containers. Both loaded 34 GPU and 13 NPU libraries.
+Weston with softpipe passed the Wayland test and failed the hardware check as expected.
+The OpenVX loader and NBG sample checks passed. No NPU inference was run.
 
-## Cubie A7Z hardware
+## Radxa Cubie A7Z
 
-The board was retested over Wi-Fi/SSH on the fixed `6.6.98-vendor-sun60iw2`
-kernel after installing `a733-gpu-userspace`. `pvrsrvkm` loaded BVNC
-`36.56.104.183`, both RGX firmware images loaded, and `/dev/dri/renderD128`
-was present. The package's hardware check passed with
+The board booted Debian 13 with `6.6.98-vendor-sun60iw2` build 11.
+It used `img-bxm-dkms 1.4.9-1` and `a733-gpu-userspace 24.2.6603887-9`.
 
-```
-check-gpu-runtime --hardware
-GBM EGL vendor=Imagination Technologies renderer=PowerVR B-Series BXM-4-64
-GBM GLES readback passed
-```
+Run `tests/hardware.sh` as a user with access to the render node.
+Both native Debian and an Ubuntu 26.04.1 chroot passed on the same A7Z kernel.
 
-This validates the package's PowerVR GBM/EGL/GLES path used by a Wayland DRM
-compositor. The board image has no connected display and no resident compositor,
-so a hardware Wayland client window was not claimed. `check-gpu-runtime
---container` separately validates the Wayland client path with Mesa softpipe.
+| Test | Result |
+| --- | --- |
+| GBM GLES readback | PowerVR B-Series BXM-4-64 |
+| Weston 14 headless GL compositor | PowerVR B-Series BXM-4-64 |
+| Wayland GLES client | PowerVR B-Series BXM-4-64, four frames read and swapped |
 
-Wi-Fi stayed connected through `wlan0` using the AIC8800D80 firmware. The SD
-card remained at 200 MHz, four-bit UHS SDR104, 1.80 V. No SD timing or tuning
-setting was changed.
+On Debian, `a733-gpu-env weston-simple-egl` rendered 192 frames in five seconds.
+The process loaded the packaged PVR DRI and GLES libraries.
+No physical display or Ubuntu kernel was tested.

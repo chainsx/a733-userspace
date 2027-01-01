@@ -58,11 +58,17 @@ int main(int argc, char **argv)
     const char *renderer = (const char *)glGetString(GL_RENDERER);
     CHECK(renderer);
     printf("Wayland EGL vendor=%s renderer=%s\n", eglQueryString(egl, EGL_VENDOR), renderer);
-    glClearColor(1, 0, 1, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glReadPixels(1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
-    CHECK(glGetError() == GL_NO_ERROR && pixel[0] == 255 && !pixel[1] && pixel[2] == 255);
-    CHECK(eglSwapBuffers(egl, win) && wl_display_roundtrip(display) >= 0);
+    CHECK(eglSwapInterval(egl, 0));
+    for (int frame = 0; frame < 4; ++frame) {
+        int green = frame & 1;
+        glClearColor(!green, green, !green, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glReadPixels(1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        CHECK(glGetError() == GL_NO_ERROR);
+        CHECK(pixel[0] == 255 * !green && pixel[1] == 255 * green &&
+              pixel[2] == 255 * !green);
+        CHECK(eglSwapBuffers(egl, win) && wl_display_roundtrip(display) >= 0);
+    }
     if (hardware)
         CHECK(strstr(renderer, "PowerVR") || strstr(renderer, "Rogue") || strstr(renderer, "BXM"));
     eglMakeCurrent(egl, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

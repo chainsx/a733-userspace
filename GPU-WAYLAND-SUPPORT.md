@@ -1,28 +1,17 @@
-# GPU runtime and Wayland
+# PowerVR on Wayland
 
-`a733-gpu-userspace` contains two isolated runtime paths for the A733 PowerVR
-stack.
+Use the A733 vendor kernel, img-bxm-dkms and the matching RGX firmware.
+Run graphics applications as a member of the render and video groups.
 
-- `a733-gpu-env` selects the Mesa 24.0.1 Wayland EGL/GLES/GBM front end. It is
-  used for Wayland client applications and for software-rendered CI checks.
-- `a733-gpu-hw-env` selects Radxa's matching 24.2@6603887 EGL/GBM/GLES front
-  end and the `pvr_dri.so` driver. It is used by a Wayland compositor that
-  renders through DRM/GBM.
+- Start the compositor with `a733-gpu-hw-env weston`. This selects Radxa EGL and GBM.
+- Run clients with `a733-gpu-env your-program`. This selects Mesa 24.0.1 Wayland EGL.
+- Use `check-gpu-runtime --hardware` to test GBM and GLES without a compositor.
+- Use `check-gpu-runtime --wayland-hardware` inside a running Wayland session.
+- Run `tests/hardware.sh` to test both paths with an isolated headless Weston GL compositor.
 
-The vendor DRI binary is ABI-sensitive. Keeping its EGL/GBM front end separate
-prevents an incompatible generic Mesa front end from crashing during EGL
-initialisation. The wrapper is process-local and does not replace system Mesa.
+Both hardware checks reject software renderers. The Wayland check reads and swaps four frames.
+The separate `--container` check forces software rendering.
 
-Check the target board with
-
-```sh
-check-gpu-runtime --hardware
-# equivalent to
-a733-gpu-hw-env /usr/lib/aarch64-linux-gnu/a733-gpu/gbm-check
-```
-
-The check opens `/dev/dri/renderD128`, creates a GBM EGL ES2 pbuffer, reports the
-PowerVR renderer, and performs a readback. `check-gpu-runtime --container`
-checks the Wayland client path with Weston and Mesa softpipe. A Wayland client
-requires a running compositor. Vulkan remains an X11 WSI package and is not
-claimed as native Wayland Vulkan support.
+The EGL patch queries the PowerVR DRI interface for supported APIs.
+It skips Gallium-only features on the proprietary driver.
+The wrappers leave system Mesa unchanged. The optional Vulkan ICD supports X11 WSI only.

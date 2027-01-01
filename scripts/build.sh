@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ $(dpkg --print-architecture) == arm64 ]] || { echo "Use an ARM64 builder." >&2; exit 1; }
 export LC_ALL=C
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1798675200}
-revision=${REVISION:-8}
+revision=${REVISION:-9}
 [[ $revision =~ ^[1-9][0-9]*$ ]]
 mkdir -p out .build
 scripts/fetch.sh > .build/manifest
@@ -89,23 +89,21 @@ cc -O2 -Wall -Werror -I.build/mesa-24.0.1/include tests/wayland.c -o "$g$gpu/way
     -L"$g$gpu" -Wl,-rpath-link,"$g$gpu" -lEGL -lGLESv2 -lwayland-client -lwayland-egl
 install -m755 scripts/a733-gpu-env "$g/usr/bin/"
 install -m755 scripts/check-gpu-runtime "$g/usr/bin/"
-    # Keep the vendor front end in a separate directory.  The PVR DRI binary
-    # is tied to Radxa's EGL/GBM ABI and can crash when paired with a generic
-    # Mesa front end.  The generic front end remains the Wayland client path.
-    vendor="$g$gpu/vendor"
-    mkdir -p "$vendor/dri"
-    cp -a "$stage/img/usr/local/lib/libEGL.so"* "$stage/img/usr/local/lib/libgbm.so"* \
-        "$stage/img/usr/local/lib/libGLESv1_CM.so"* "$stage/img/usr/local/lib/libGLESv2.so"* \
-        "$stage/img/usr/local/lib/libglapi.so"* "$vendor/"
-    cp -a "$stage/img/usr/local/lib/dri/pvr_dri.so" "$vendor/dri/"
-    for name in GLESv1_CM_PVR_MESA GLESv2_PVR_MESA PVRScopeServices PVROCL \
-                glslcompiler pvr_dri_support srv_um sutu_display usc; do
-        cp -a "$img/lib$name.so"* "$vendor/"
-    done
-    install -m755 scripts/a733-gpu-hw-env "$g/usr/bin/"
-    cc -O2 -Wall -Werror tests/gbm.c -o "$g$gpu/gbm-check" \
-        -L"$g$gpu" -Wl,-rpath-link,"$g$gpu" -lgbm -lEGL -lGLESv2
-    package a733-gpu-userspace "$gpuver" arm64 \
+# Use Radxa's EGL and GBM for the compositor.
+vendor="$g$gpu/vendor"
+mkdir -p "$vendor/dri"
+cp -a "$stage/img/usr/local/lib/libEGL.so"* "$stage/img/usr/local/lib/libgbm.so"* \
+    "$stage/img/usr/local/lib/libGLESv1_CM.so"* "$stage/img/usr/local/lib/libGLESv2.so"* \
+    "$stage/img/usr/local/lib/libglapi.so"* "$vendor/"
+cp -a "$stage/img/usr/local/lib/dri/pvr_dri.so" "$vendor/dri/"
+for name in GLESv1_CM_PVR_MESA GLESv2_PVR_MESA PVRScopeServices PVROCL \
+            glslcompiler pvr_dri_support srv_um sutu_display usc; do
+    cp -a "$img/lib$name.so"* "$vendor/"
+done
+install -m755 scripts/a733-gpu-hw-env "$g/usr/bin/"
+cc -O2 -Wall -Werror tests/gbm.c -o "$g$gpu/gbm-check" \
+    -L"$g$gpu" -Wl,-rpath-link,"$g$gpu" -lgbm -lEGL -lGLESv2
+package a733-gpu-userspace "$gpuver" arm64 \
     'libc6 (>= 2.36), libgcc-s1, libstdc++6, libdrm2, libexpat1, libudev1, libwayland-client0, libwayland-server0, libwayland-egl1, libxcb-dri2-0, libxcb-dri3-0, libxcb-present0, libxcb-randr0, libxcb-sync1, libxcb-xfixes0, libx11-xcb1, libxshmfence1, zlib1g, ocl-icd-libopencl1' \
     'Allwinner A733 PowerVR firmware, EGL for Wayland, GLES, GBM and OpenCL'
 

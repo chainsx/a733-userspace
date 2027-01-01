@@ -26,6 +26,14 @@ trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true; rm -rf "$XDG_RUNTIME
 for i in {1..50}; do [[ -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ]] && break; sleep .1; done
 test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 timeout 15 check-gpu-runtime --container
+# The hardware test must reject a working software context.
+if LIBGL_ALWAYS_SOFTWARE=1 timeout 15 a733-gpu-env \
+    /usr/lib/aarch64-linux-gnu/a733-gpu/wayland-check --hardware \
+    >"$XDG_RUNTIME_DIR/negative.log" 2>&1; then
+    echo 'Software renderer passed the hardware check' >&2
+    exit 1
+fi
+grep -q 'strstr(renderer, "PowerVR")' "$XDG_RUNTIME_DIR/negative.log"
 a733-nbg-run --self-test
 cd "$XDG_RUNTIME_DIR"
 printf '[network]\nmodel.nb\n[input]\ninput.dat\n[output]\nresult.dat\n[golden]\ngolden.dat\n' >sample.txt

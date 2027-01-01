@@ -1,13 +1,87 @@
 --- a/src/egl/drivers/dri2/egl_dri2.c
 +++ b/src/egl/drivers/dri2/egl_dri2.c
-@@ -421,6 +421,10 @@
-    for (int i = 0; i < __DRI_ATTRIB_MAX; ++i) {
+@@ -422,6 +422,10 @@
        if (!dri2_dpy->core->indexConfigAttrib(dri_config, i, &attrib, &value))
           break;
-+
+ 
 +      /* Ignore private PVR attributes outside Mesa's translation table. */
 +      if (attrib >= ARRAY_SIZE(dri2_to_egl_attribute_map))
 +         continue;
- 
++
        switch (attrib) {
        case __DRI_ATTRIB_RENDER_TYPE:
+          if (value & __DRI_ATTRIB_FLOAT_BIT)
+@@ -826,11 +830,24 @@
+    return ret;
+ }
+ 
++static struct dri_screen *
++gallium_screen(struct dri2_egl_display *dpy)
++{
++   /* The PVR screen is opaque. Only Mesa owns the Gallium layout. */
++   if (dpy->driver_name && (!strcmp(dpy->driver_name, "pvr") ||
++                            !strcmp(dpy->driver_name, "sunxi-drm")))
++      return NULL;
++
++   return dri_screen(dpy->dri_screen_render_gpu);
++}
++
+ static int
+ get_screen_param(_EGLDisplay *disp, enum pipe_cap param)
+ {
+    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+-   struct dri_screen *screen = dri_screen(dri2_dpy->dri_screen_render_gpu);
++   struct dri_screen *screen = gallium_screen(dri2_dpy);
++   if (!screen || !screen->base.screen)
++      return 0;
+    return screen->base.screen->get_param(screen->base.screen, param);
+ }
+ 
+@@ -838,9 +855,16 @@
+ dri2_setup_screen(_EGLDisplay *disp)
+ {
+    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+-   struct dri_screen *screen = dri_screen(dri2_dpy->dri_screen_render_gpu);
+-   struct pipe_screen *pscreen = screen->base.screen;
+-   unsigned int api_mask = screen->api_mask;
++   struct dri_screen *screen = gallium_screen(dri2_dpy);
++   struct pipe_screen *pscreen = screen ? screen->base.screen : NULL;
++   unsigned int api_mask = 0;
++
++   if (screen)
++      api_mask = screen->api_mask;
++   else if (dri2_dpy->image_driver && dri2_dpy->image_driver->getAPIMask)
++      api_mask = dri2_dpy->image_driver->getAPIMask(dri2_dpy->dri_screen_render_gpu);
++   else if (dri2_dpy->dri2 && dri2_dpy->dri2->getAPIMask)
++      api_mask = dri2_dpy->dri2->getAPIMask(dri2_dpy->dri_screen_render_gpu);
+ 
+    /*
+     * EGL 1.5 specification defines the default value to 1. Moreover,
+@@ -866,7 +890,7 @@
+ 
+    assert(dri2_dpy->image_driver || dri2_dpy->dri2 || dri2_dpy->swrast);
+    disp->Extensions.KHR_create_context = EGL_TRUE;
+-   disp->Extensions.KHR_create_context_no_error = EGL_TRUE;
++   disp->Extensions.KHR_create_context_no_error = pscreen != NULL;
+    disp->Extensions.KHR_no_config_context = EGL_TRUE;
+    disp->Extensions.KHR_surfaceless_context = EGL_TRUE;
+ 
+@@ -884,7 +908,7 @@
+ 
+    disp->Extensions.EXT_pixel_format_float = EGL_TRUE;
+ 
+-   if (pscreen->is_format_supported(pscreen, PIPE_FORMAT_B8G8R8A8_SRGB,
++   if (pscreen && pscreen->is_format_supported(pscreen, PIPE_FORMAT_B8G8R8A8_SRGB,
+                                     PIPE_TEXTURE_2D, 0, 0,
+                                     PIPE_BIND_RENDER_TARGET)) {
+       disp->Extensions.KHR_gl_colorspace = EGL_TRUE;
+@@ -944,7 +968,8 @@
+       if (dri2_dpy->image->base.version >= 8 &&
+           dri2_dpy->image->createImageFromDmaBufs) {
+          disp->Extensions.EXT_image_dma_buf_import = EGL_TRUE;
+-         disp->Extensions.EXT_image_dma_buf_import_modifiers = EGL_TRUE;
++         disp->Extensions.EXT_image_dma_buf_import_modifiers =
++            dri2_dpy->image->base.version >= 15;
+       }
+ #endif
+    }
